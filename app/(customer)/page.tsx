@@ -16,41 +16,40 @@ import { GlowingEffect } from "@/components/customer/interactions/GlowingEffect"
 import { MagneticButton } from "@/components/customer/interactions/MagneticButton";
 import { getSiteSettings } from "@/lib/site-settings";
 import { prisma } from "@/lib/prisma";
+import { pageMetadata } from "@/lib/seo";
+import { previewImageSelection, sampleCardSelection } from "@/lib/catalogue";
+import { TrackedAnchor } from "@/components/customer/TrackedAnchor";
 
 export const dynamic = "force-dynamic";
+export const metadata = pageMetadata("/", "Offset Printing & Graphic Design in Nadiad", "Explore wedding invitations, visiting cards, business stationery and custom printing from Sharda Offset in Nadiad, Gujarat.");
 
 export default async function Home() {
   const [featured, latest, serviceRecords, settings] =
     await Promise.all([
       prisma.sample.findMany({
         where: { isActive: true, isFeatured: true },
-        include: {
-          category: true,
-          service: true,
-          images: { orderBy: { sortOrder: "asc" } },
-        },
+        select: sampleCardSelection,
         orderBy: { createdAt: "desc" },
         take: 6,
       }),
       prisma.sample.findMany({
         where: { isActive: true },
-        include: {
-          category: true,
-          service: true,
-          images: { orderBy: { sortOrder: "asc" } },
-        },
+        select: sampleCardSelection,
         orderBy: { createdAt: "desc" },
         take: 8,
       }),
       prisma.service.findMany({
         where: { isActive: true },
         orderBy: { displayOrder: "asc" },
-        include: {
+        select: {
+          name: true,
+          slug: true,
+          image: true,
           samples: {
             where: { isActive: true, images: { some: {} } },
             orderBy: { createdAt: "desc" },
             take: 1,
-            include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
+            select: { images: previewImageSelection },
           },
         },
       }),
@@ -60,12 +59,12 @@ export default async function Home() {
   const categories = serviceRecords.map((service) => ({
     name: service.name,
     slug: service.slug,
-    image: service.samples[0]?.images[0] || null,
+    image: service.samples[0]?.images[0] ?? (service.image ? { url: service.image } : null),
   }));
   const latestUnique = latest.filter(
     (sample) => !featured.some((item) => item.id === sample.id),
   );
-  const whatsappHref = `https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(settings.whatsappMessage || "Hello, I would like to enquire about printing.")}`;
+  const whatsappHref = `https://wa.me/${settings.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(settings.whatsappMessage || "Hello, I would like to enquire about printing.")}`;
   return (
     <main>
       <Hero samples={heroSamples} phone={settings.phonePrimary} />
@@ -155,7 +154,7 @@ export default async function Home() {
       )}
       <section className="py-16 sm:py-20">
         <div className="container-shell">
-          <p data-reveal className="eyebrow">How it works</p>
+          <h2 data-reveal className="eyebrow">How it works</h2>
           <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ["01", "Choose", "Find a product or idea."],
@@ -169,7 +168,7 @@ export default async function Home() {
                 style={{ "--reveal-delay": `${(Number(number) - 1) * 50}ms` } as React.CSSProperties}
                 className="rounded-2xl border border-[var(--border)] bg-white p-5"
               >
-                <span className="text-xs font-bold tracking-[.18em] text-[var(--gold)]">
+                <span className="text-xs font-bold tracking-[.18em] text-[#76551f]">
                   {number}
                 </span>
                 <h3 className="mt-8 font-bold">{title}.</h3>
@@ -186,7 +185,7 @@ export default async function Home() {
             <h2 className="display mt-3 max-w-xl text-4xl sm:text-5xl">
               A local print partner for your important moments.
             </h2>
-            <p className="mt-5 max-w-xl leading-7 text-[var(--muted)]">
+            <p className="mt-5 max-w-xl leading-7 text-[var(--ink-soft)]">
               From single cards to full business stationery, we help turn a
               clear idea into something you can hold.
             </p>
@@ -223,12 +222,12 @@ export default async function Home() {
               >
                 <MagneticButton>Send an enquiry <ArrowRight size={16} /></MagneticButton>
               </Link>
-              <a
+              <TrackedAnchor event="whatsapp_click" metadata={{ location: "home_contact" }}
                 href={whatsappHref}
                 className="focus-ring inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-5 py-3 text-sm font-bold"
               >
                 <MessageCircle size={16} /> WhatsApp
-              </a>
+              </TrackedAnchor>
             </div>
           </div>
           <div className="grid gap-4 text-sm">
@@ -252,20 +251,6 @@ export default async function Home() {
         </div>
       </section>
       <EnquiryCta whatsapp={settings.whatsapp} />
-      <footer className="catalogue-footer border-t border-[var(--border)] py-10">
-        <div data-reveal className="container-shell flex flex-col gap-4 text-sm text-[var(--muted)] sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-bold text-[var(--foreground)]">
-              {settings.businessName}
-            </p>
-            <p>Design · Printing · Process</p>
-          </div>
-          <p>
-            © {new Date().getFullYear()} {settings.businessName}. All rights
-            reserved.
-          </p>
-        </div>
-      </footer>
     </main>
   );
 }

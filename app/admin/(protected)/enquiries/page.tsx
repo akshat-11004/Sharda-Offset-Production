@@ -2,7 +2,7 @@
 import { MessageCircle, Phone } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireOwner } from "@/lib/auth/require-owner";
-import { Badge, EmptyState, PageHeader } from "@/components/admin/AdminUI";
+import { adminPageNumber, adminPageSize, AdminPagination, Badge, EmptyState, PageHeader } from "@/components/admin/AdminUI";
 import EnquiryEditor from "@/components/admin/EnquiryEditor";
 import { enquiryStatusLabels } from "@/components/admin/enquiry-status";
 
@@ -11,12 +11,22 @@ export const dynamic = "force-dynamic";
 const enquiryDate = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 const contactLabels: Record<string, string> = { PHONE: "Phone", WHATSAPP: "WhatsApp", EMAIL: "Email" };
 
-export default async function AdminEnquiriesPage() {
+export default async function AdminEnquiriesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await requireOwner();
-  const [enquiries, services, samples] = await Promise.all([
-    prisma.enquiry.findMany({ orderBy: { createdAt: "desc" }, include: { service: true, sample: true } }),
+  const page = adminPageNumber((await searchParams).page);
+  const [enquiries, services, samples, total] = await Promise.all([
+    prisma.enquiry.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * adminPageSize,
+      take: adminPageSize,
+      include: {
+        service: { select: { id: true, name: true, isActive: true } },
+        sample: { select: { id: true, title: true, isActive: true } },
+      },
+    }),
     prisma.service.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.sample.findMany({ where: { isActive: true }, orderBy: { title: "asc" }, select: { id: true, title: true } }),
+    prisma.enquiry.count(),
   ]);
 
   return (
@@ -36,7 +46,7 @@ export default async function AdminEnquiriesPage() {
                       <h2 className="ad-section-title">{item.name}</h2>
                       <Badge tone={item.status}>{enquiryStatusLabels[item.status]}</Badge>
                     </div>
-                    <p className="ad-muted mt-1 text-sm">{item.phone}{item.email ? ` · ${item.email}` : ""}</p>
+                    <p className="ad-muted mt-1 break-all text-sm">{item.phone}{item.email ? ` · ${item.email}` : ""}</p>
                   </div>
                   <time className="ad-muted text-xs" dateTime={item.createdAt.toISOString()}>{enquiryDate.format(item.createdAt)}</time>
                 </header>
@@ -48,7 +58,7 @@ export default async function AdminEnquiriesPage() {
                 </dl>
                 <div>
                   <h3 className="ad-muted text-xs font-bold">Customer message</h3>
-                  <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{item.message}</p>
+                  <p className="mt-1 break-words whitespace-pre-wrap text-sm leading-relaxed">{item.message}</p>
                 </div>
                 {digits.length >= 7 && (
                   <div className="ad-actions">
@@ -67,7 +77,8 @@ export default async function AdminEnquiriesPage() {
             );
           })}
         </div>
-      ) : <div className="ad-card"><EmptyState>No enquiries yet. Customer messages will appear here.</EmptyState></div>}
+      ) : <div className="ad-card"><EmptyState>{total ? "No enquiries on this page." : "No enquiries yet. Customer messages will appear here."}</EmptyState></div>}
+      <AdminPagination path="/admin/enquiries" page={page} total={total} />
     </div>
   );
 }

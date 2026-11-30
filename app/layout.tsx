@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Manrope } from "next/font/google";
+import { isPreview, siteOrigin } from "@/lib/seo";
 import "./globals.css";
 
 const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
@@ -9,8 +10,10 @@ const cormorant = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "Sharda Offset | Premium Printing Studio",
-  description: "A premium local printing studio for invitations, business stationery, signage and custom print solutions."
+  metadataBase: new URL(siteOrigin),
+  title: { default: "Sharda Offset", template: "%s | Sharda Offset" },
+  icons: { icon: "/images/logo1.png" },
+  robots: isPreview ? { index: false, follow: false } : undefined,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

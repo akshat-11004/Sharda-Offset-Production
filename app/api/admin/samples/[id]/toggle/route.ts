@@ -1,3 +1,4 @@
+import { readRequestJson } from "@/lib/request-json";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -20,7 +21,7 @@ export async function PATCH(
 
     const { id } = await params;
 
-    const body = schema.parse(await request.json().catch(() => null));
+    const body = schema.parse(await readRequestJson(request));
 
     const data =
       body.field === "active"
@@ -51,7 +52,7 @@ export async function PATCH(
       return NextResponse.json({ ok: false, error: "Sample not found. Refresh the samples list." }, { status: 404 });
     }
 
-    console.error("TOGGLE SAMPLE ERROR:", error);
+    console.error("Toggle sample failed");
     return NextResponse.json(
       {
         ok: false,

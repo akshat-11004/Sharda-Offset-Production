@@ -1,3 +1,5 @@
+import { readRequestJson } from "@/lib/request-json";
+import { normalizeImageSource } from "@/lib/image-source";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerApi } from "@/lib/auth/require-owner-api";
@@ -20,7 +22,7 @@ const schema = z.object({
 
   shortText: z.string().trim().max(300).optional(),
 
-  image: z.string().trim().max(500).optional(),
+  image: z.string().trim().max(500).refine((value) => !value || Boolean(normalizeImageSource(value))).optional(),
 
   isActive: z.boolean(),
 
@@ -75,7 +77,7 @@ export async function PATCH(
 
     const { id } = await params;
 
-    const body = schema.parse(await request.json());
+    const body = schema.parse(await readRequestJson(request));
 
     const existing = await prisma.service.findUnique({
       where: { id },
@@ -117,7 +119,7 @@ export async function PATCH(
       service,
     });
   } catch (error) {
-    console.error("Service update failed:", error);
+    console.error("Service update failed");
 
     if (error instanceof z.ZodError) {
       return NextResponse.json(
@@ -199,8 +201,8 @@ export async function DELETE(
       ok: true,
       message: "Service deleted successfully.",
     });
-  } catch (error) {
-    console.error("Service deletion failed:", error);
+  } catch {
+    console.error("Service deletion failed");
 
     return NextResponse.json(
       {

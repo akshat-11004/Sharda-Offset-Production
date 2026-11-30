@@ -1,52 +1,50 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, MessageCircle, Phone } from "lucide-react";
-// import { Navbar } from "@/components/customer/Navbar";
 import { SampleCard } from "@/components/customer/SampleCard";
-// import { WhatsAppFab } from "@/components/customer/WhatsAppFab";
-import { business } from "@/lib-data";
 import { prisma } from "@/lib/prisma";
 import { SampleViewTracker } from "@/components/customer/SampleViewTracker";
 import { TrackedAnchor } from "@/components/customer/TrackedAnchor";
 import { getSiteSettings } from "@/lib/site-settings";
 import { SampleImageGallery } from "@/components/customer/SampleImageGallery";
 import { MagneticButton } from "@/components/customer/interactions/MagneticButton";
+import { getPublicSample, sampleCardSelection } from "@/lib/catalogue";
+import { breadcrumbs, pageMetadata, publicImageUrl } from "@/lib/seo";
+import { JsonLd } from "@/components/customer/JsonLd";
 
 export const dynamic = "force-dynamic";
-const settings = await getSiteSettings();
+type Props = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: Props) {
+  const { slug } = await params;
+  const sample = await getPublicSample(slug);
+  if (!sample) notFound();
+  return pageMetadata(`/samples/${encodeURIComponent(sample.slug)}`, sample.title,
+    sample.description || `Browse this ${sample.category.name} printing sample from Sharda Offset in Nadiad.`,
+    sample.images.find(({ url }) => publicImageUrl(url))?.url, sample.title);
+}
+
 export default async function SampleDetail({
   params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+}: Props) {
   const { slug } = await params;
-  const sample = await prisma.sample.findFirst({
-    where: { slug, isActive: true },
-    include: {
-      category: true,
-      service: true,
-      images: { orderBy: { sortOrder: "asc" } },
-    },
-  });
+  const sample = await getPublicSample(slug);
   if (!sample) notFound();
-  const related = await prisma.sample.findMany({
+  const [settings, related] = await Promise.all([getSiteSettings(), prisma.sample.findMany({
     where: {
       isActive: true,
       categoryId: sample.categoryId,
       id: { not: sample.id },
     },
-    include: {
-      category: true,
-      service: true,
-      images: { orderBy: { sortOrder: "asc" } },
-    },
+    select: sampleCardSelection,
     take: 3,
     orderBy: { createdAt: "desc" },
-  });
+  })]);
   const msg = `Hello, I am interested in a design similar to: ${sample.title}. Please share details and pricing.`;
 
   return (
     <>
+      <JsonLd data={breadcrumbs(sample.title, `/samples/${encodeURIComponent(sample.slug)}`, { name: "Samples", path: "/samples" })} />
       <SampleViewTracker
         sampleId={sample.id}
         slug={sample.slug}
@@ -54,7 +52,6 @@ export default async function SampleDetail({
         categoryId={sample.categoryId}
         serviceId={sample.serviceId}
       />
-      {/* <Navbar /> */}
       <main>
         <section className="py-12 md:py-16">
           <div className="container-shell">
@@ -64,7 +61,7 @@ export default async function SampleDetail({
             >
               <ArrowLeft size={16} /> Back to samples
             </Link>
-            <div className="mt-8 grid gap-10 lg:grid-cols-[1.05fr_.95fr] lg:items-center">
+            <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)] lg:items-center">
               <SampleImageGallery images={sample.images} title={sample.title} sampleId={sample.id} />
               <div>
                 <p className="eyebrow">
@@ -101,12 +98,14 @@ export default async function SampleDetail({
                 <div className="mt-7 flex flex-wrap gap-3">
                   <TrackedAnchor
                     event="request_similar"
+                    secondaryEvent="whatsapp_click"
                     metadata={{ sampleId: sample.id, slug: sample.slug }}
-                    href={`https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(msg)}`}
+                    href={`https://wa.me/${settings.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}`}
                     className="focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--maroon)] px-5 py-3 font-semibold text-white"
                   >
                     <MagneticButton><MessageCircle size={17} /> Request similar design</MagneticButton>
                   </TrackedAnchor>
+                  <Link href={`/contact?sample=${encodeURIComponent(sample.id)}`} className="focus-ring inline-flex items-center rounded-full border border-[var(--border)] px-5 py-3 font-semibold">Send enquiry</Link>
                   <TrackedAnchor
                     event="phone_click"
                     metadata={{
@@ -137,7 +136,6 @@ export default async function SampleDetail({
           </section>
         )}
       </main>
-      {/* <WhatsAppFab /> */}
     </>
   );
 }

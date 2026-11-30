@@ -5,16 +5,23 @@ import { prisma } from "@/lib/prisma";
 import { requireOwner } from "@/lib/auth/require-owner";
 import SampleActions from "@/components/admin/SampleActions";
 import AdminImage from "@/components/admin/AdminImage";
-import { Badge, EmptyState, PageHeader } from "@/components/admin/AdminUI";
+import { adminPageNumber, adminPageSize, AdminPagination, Badge, EmptyState, PageHeader } from "@/components/admin/AdminUI";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminSamplesPage() {
+export default async function AdminSamplesPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   await requireOwner();
-  const samples = await prisma.sample.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { category: true, service: true, images: { orderBy: { sortOrder: "asc" }, take: 1 } },
-  });
+  const page = adminPageNumber((await searchParams).page);
+  const [samples, total] = await Promise.all([prisma.sample.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * adminPageSize,
+    take: adminPageSize,
+    select: {
+      id: true, title: true, tags: true, isActive: true, isFeatured: true,
+      category: { select: { name: true } }, service: { select: { name: true } },
+      images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true, altText: true } },
+    },
+  }), prisma.sample.count()]);
 
   return (
     <div className="ad-page">
@@ -45,7 +52,8 @@ export default async function AdminSamplesPage() {
             </article>
           ))}
         </div>
-      ) : <div className="ad-card"><EmptyState>No samples yet. Add a sample to start your portfolio.</EmptyState></div>}
+      ) : <div className="ad-card"><EmptyState>{total ? "No samples on this page." : "No samples yet. Add a sample to start your portfolio."}</EmptyState></div>}
+      <AdminPagination path="/admin/samples" page={page} total={total} />
     </div>
   );
 }

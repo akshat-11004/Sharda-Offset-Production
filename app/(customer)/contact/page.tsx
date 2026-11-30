@@ -2,11 +2,15 @@ import EnquiryForm from "@/components/customer/EnquiryForm";
 import { prisma } from "@/lib/prisma";
 import { Mail, MapPin, Phone, Clock3 } from "lucide-react";
 import { getSiteSettings } from "@/lib/site-settings";
+import { pageMetadata } from "@/lib/seo";
+import { TrackedAnchor } from "@/components/customer/TrackedAnchor";
 
-export default async function Contact() {
-  const settings = await getSiteSettings();
+export const metadata = pageMetadata("/contact", "Contact Our Nadiad Printing Shop", "Contact Sharda Offset on Santram Road, Nadiad, for printing and graphic design enquiries. Find the shop address, phone number and business hours.");
 
-  const [services, samples] = await Promise.all([
+export default async function Contact({ searchParams }: { searchParams: Promise<{ service?: string; sample?: string }> }) {
+  const [settings, defaults, services, samples] = await Promise.all([
+    getSiteSettings(),
+    searchParams,
     prisma.service.findMany({
       where: { isActive: true },
       orderBy: { displayOrder: "asc" },
@@ -24,10 +28,6 @@ export default async function Contact() {
       },
     }),
   ]);
-
-  const phoneNumbers = [settings.phonePrimary, settings.phoneSecondary]
-    .filter(Boolean)
-    .join(" · ");
 
   return (
     <main>
@@ -73,7 +73,11 @@ export default async function Contact() {
                       Phone
                     </p>
 
-                    <p className="mt-2 text-sm leading-6">{phoneNumbers}</p>
+                    <div className="mt-1 flex flex-wrap gap-x-3 text-sm">
+                      {[...new Set([settings.phonePrimary, settings.phoneSecondary])].map((phone) => phone && (
+                        <TrackedAnchor key={phone} event="phone_click" metadata={{ location: "contact" }} href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="focus-ring inline-flex min-h-8 items-center underline">{phone}</TrackedAnchor>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -89,7 +93,7 @@ export default async function Contact() {
                       Email
                     </p>
 
-                    <p className="mt-2 text-sm leading-6">{settings.email}</p>
+                    <a href={`mailto:${settings.email}`} className="focus-ring mt-2 block break-all text-sm leading-6 underline">{settings.email}</a>
                   </div>
                 </div>
               </div>
@@ -111,7 +115,10 @@ export default async function Contact() {
               </div>
             </div>
 
-            <EnquiryForm services={services} samples={samples} />
+            <EnquiryForm services={services} samples={samples}
+              defaultServiceId={services.find(({ id }) => id === defaults.service)?.id}
+              defaultSampleId={samples.find(({ id }) => id === defaults.sample)?.id}
+            />
           </div>
         </div>
       </section>

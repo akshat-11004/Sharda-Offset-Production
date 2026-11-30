@@ -36,7 +36,7 @@ export default function LoginForm() {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form method="post" action="/api/auth/login" onSubmit={submit} className="grid gap-4">
       <fieldset disabled={loading} className="grid min-w-0 gap-4">
         <label className="ad-field">
           Email

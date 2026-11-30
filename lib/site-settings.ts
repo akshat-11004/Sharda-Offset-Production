@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
+import { connection } from "next/server";
+import { cache } from "react";
 
-const defaults = {
+export const defaultSiteSettings = {
   businessName: "Sharda Offset",
   logoUrl: "",
   address:
@@ -14,8 +16,13 @@ const defaults = {
     "Hello Sharda Offset, I would like to know more about your printing services.",
 };
 
-export async function getSiteSettings() {
-  const settings = await prisma.siteSetting.findFirst();
-
-  return settings ?? defaults;
-}
+export const getSiteSettings = cache(async () => {
+  await connection();
+  try {
+    const settings = await prisma.siteSetting.findFirst({ orderBy: { createdAt: "asc" } });
+    return settings ?? defaultSiteSettings;
+  } catch {
+    console.error("Could not load public site settings");
+    return defaultSiteSettings;
+  }
+});

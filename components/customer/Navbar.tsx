@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MagneticButton } from "./interactions/MagneticButton";
 import { trackEvent } from "@/lib/analytics";
-import Image from "next/image";
+import { ResponsiveImage } from "@/components/ResponsiveImage";
 
 type NavbarProps = {
   businessName: string;
@@ -111,14 +111,14 @@ export default function Navbar({
           onNavigate={() => navigate("/")}
         >
           {logoUrl ? (
-            <div className="relative h-10 w-24 shrink-0 sm:h-12 sm:w-36">
-              <Image
+            <div className="relative h-10 w-11 shrink-0 min-[360px]:w-20 sm:h-12 sm:w-36">
+              <ResponsiveImage
                 src={logoUrl}
                 alt={`${businessName} logo`}
-                fill
-                sizes="(max-width: 640px) 96px, 144px"
+                sizes="(max-width: 359px) 44px, (max-width: 639px) 80px, 144px"
                 className="object-contain object-left"
-                priority
+                eager
+                fallback={<span className="grid size-9 place-items-center rounded-full bg-[var(--maroon)] text-xs font-bold text-white" aria-hidden="true">SO</span>}
               />
             </div>
           ) : (

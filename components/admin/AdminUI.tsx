@@ -1,10 +1,11 @@
 
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
 export function Brand() {
-  return <span className="ad-brand"><img src="/images/logo1.png" width="40" height="40" alt="" /> Sharda Offset</span>;
+  return <span className="ad-brand"><Image src="/images/logo1.png" width={40} height={40} alt="" /> Sharda Offset</span>;
 }
 
 export function PageHeader({ title, description, back, actions }: {
@@ -46,5 +47,23 @@ export function FormSection({ title, description, children }: { title: string; d
       </div>
       {children}
     </section>
+  );
+}
+export const adminPageSize = 24;
+
+export function adminPageNumber(value?: string) {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 0 ? Math.min(page, 100000) : 1;
+}
+
+export function AdminPagination({ path, page, total }: { path: string; page: number; total: number }) {
+  const last = Math.max(1, Math.ceil(total / adminPageSize));
+  if (page === 1 && last === 1) return null;
+  return (
+    <nav aria-label="Pagination" className="ad-actions">
+      {page > 1 && <Link className="ad-button" href={`${path}?page=${Math.min(page - 1, last)}`}>Previous page</Link>}
+      <span className="ad-muted text-sm">Page {Math.min(page, last)} of {last}</span>
+      {page < last && <Link className="ad-button" href={`${path}?page=${page + 1}`}>Next page</Link>}
+    </nav>
   );
 }

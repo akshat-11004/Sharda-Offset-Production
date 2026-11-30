@@ -2,8 +2,6 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { mountPointerEffects } from "../interactions/pointer-effects";
-import { mountSmoothScroll } from "./smooth-scroll";
 
 const fineMotion = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
@@ -23,6 +21,7 @@ export function CustomerMotion({ children }: { children: ReactNode }) {
     const observed = new Set<HTMLElement>();
     const seen = new WeakSet<HTMLElement>();
     let disposeDesktop: (() => void) | undefined;
+    let desktopRevision = 0;
 
     const reveals = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -49,15 +48,23 @@ export function CustomerMotion({ children }: { children: ReactNode }) {
     }
 
     function syncDesktop() {
+      const revision = ++desktopRevision;
       disposeDesktop?.();
       disposeDesktop = undefined;
-      if (!desktop.matches) return;
-      const disposePointer = mountPointerEffects(root!, follower!);
-      const disposeScroll = mountSmoothScroll(root!);
-      disposeDesktop = () => {
-        disposePointer();
-        disposeScroll();
-      };
+      if (!desktop.matches || document.hidden) return;
+      void Promise.all([import("../interactions/pointer-effects"), import("./smooth-scroll")])
+        .then(([pointer, scroll]) => {
+          if (revision !== desktopRevision) return;
+          const disposePointer = pointer.mountPointerEffects(root!, follower!);
+          const disposeScroll = scroll.mountSmoothScroll(root!);
+          disposeDesktop = () => {
+            disposePointer();
+            disposeScroll();
+          };
+        })
+        .catch(() => {
+          // Native links and scrolling are available if the optional modules fail to load.
+        });
     }
 
     const changes = new MutationObserver(syncReveals);
@@ -65,8 +72,11 @@ export function CustomerMotion({ children }: { children: ReactNode }) {
     syncReveals();
     syncDesktop();
     desktop.addEventListener("change", syncDesktop);
+    document.addEventListener("visibilitychange", syncDesktop);
     return () => {
+      desktopRevision++;
       desktop.removeEventListener("change", syncDesktop);
+      document.removeEventListener("visibilitychange", syncDesktop);
       disposeDesktop?.();
       changes.disconnect();
       reveals.disconnect();

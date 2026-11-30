@@ -1,6 +1,7 @@
+import { readRequestJson } from "@/lib/request-json";
   import { NextResponse } from "next/server";
   import { prisma } from "@/lib/prisma";
-  import { requireOwner } from "@/lib/auth/require-owner";
+  import { requireOwnerApi } from "@/lib/auth/require-owner-api";
   import { z } from "zod";
 
   const schema = z.object({
@@ -18,7 +19,9 @@
   });
 
   export async function GET() {
-    await requireOwner();
+    if (!(await requireOwnerApi())) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
     const categories = await prisma.category.findMany({
       orderBy: { name: "asc" },
@@ -39,9 +42,11 @@
 
   export async function POST(request: Request) {
     try {
-      await requireOwner();
+      if (!(await requireOwnerApi())) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
-      const body = schema.parse(await request.json());
+      const body = schema.parse(await readRequestJson(request));
 
       const category = await prisma.category.create({
         data: {
@@ -68,7 +73,7 @@
         );
       }
 
-      console.error("Create category failed:", error);
+      console.error("Create category failed");
 
       return NextResponse.json(
         {

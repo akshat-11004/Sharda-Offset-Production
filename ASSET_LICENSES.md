@@ -12,3 +12,7 @@ The Phase 2 showroom refresh uses original CSS paper layers, gradients, and anim
 
 - [Lenis 1.3.29](https://github.com/darkroomengineering/lenis/blob/main/LICENSE) is MIT-licensed and is used for desktop wheel scrolling.
 - The customer interaction code and CSS are original to this project. The 21st.dev and Aceternity Glowing Effect demos served as visual references. No component source, imagery, templates, or paid assets were incorporated.
+
+## Phase 4
+
+- `public/images/product-placeholder.webp` is a resized, compressed derivative of the existing stationery mockup. The original PNG remains available at its existing URL.

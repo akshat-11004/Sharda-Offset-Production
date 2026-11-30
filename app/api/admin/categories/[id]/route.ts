@@ -1,3 +1,4 @@
+import { readRequestJson } from "@/lib/request-json";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerApi } from "@/lib/auth/require-owner-api";
@@ -36,7 +37,7 @@ export async function PATCH(request: Request, { params }: Params) {
     }
 
     const { id } = await params;
-    const body = schema.parse(await request.json());
+    const body = schema.parse(await readRequestJson(request));
 
     const existing = await prisma.category.findUnique({
       where: { id },
@@ -78,7 +79,7 @@ export async function PATCH(request: Request, { params }: Params) {
       );
     }
 
-    console.error("Update category failed:", error);
+    console.error("Update category failed");
 
     return NextResponse.json(
       {
@@ -145,8 +146,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     return NextResponse.json({
       ok: true,
     });
-  } catch (error) {
-    console.error("Delete category failed:", error);
+  } catch {
+    console.error("Delete category failed");
 
     return NextResponse.json(
       {
