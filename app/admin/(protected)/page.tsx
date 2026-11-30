@@ -18,7 +18,13 @@ export default async function AdminHomePage() {
     prisma.sample.count({ where: { isActive: true, isFeatured: true } }),
     prisma.service.count({ where: { isActive: true } }),
     prisma.category.count(),
-    prisma.enquiry.findMany({ orderBy: { createdAt: "desc" }, take: 6, include: { service: true, sample: true } }),
+    prisma.enquiry.findMany({
+      orderBy: { createdAt: "desc" }, take: 6,
+      select: {
+        id: true, name: true, phone: true, email: true, status: true,
+        service: { select: { name: true } }, sample: { select: { title: true } },
+      },
+    }),
   ]);
 
   const metrics = [
@@ -34,8 +40,10 @@ export default async function AdminHomePage() {
       <dl className="ad-stats">
         {metrics.map(([label, value, Icon]) => (
           <div key={label} className="ad-card ad-pad">
-            <span className="ad-stat-icon mb-3"><Icon aria-hidden="true" /></span>
-            <dt className="ad-muted text-xs font-bold sm:text-sm">{label}</dt>
+            <dt className="ad-muted text-xs font-bold sm:text-sm">
+              <span className="ad-stat-icon mb-3" aria-hidden="true"><Icon /></span>
+              {label}
+            </dt>
             <dd className="mt-1 text-2xl font-extrabold tabular-nums sm:text-3xl">{value.toLocaleString("en-IN")}</dd>
           </div>
         ))}

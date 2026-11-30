@@ -1,428 +1,98 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-
 import { prisma } from "@/lib/prisma";
 import { requireOwnerApi } from "@/lib/auth/require-owner-api";
+import { ingestAnalytics } from "@/lib/analytics-ingest";
 
-const eventSchema = z.enum([
-  "page_view",
-  "sample_view",
-  "sample_search",
-  "service_view",
-  "whatsapp_click",
-  "phone_click",
-  "enquiry_started",
-  "enquiry_submitted",
-  "chatbot_open",
-  "chatbot_message",
-  "chatbot_intent",
-  "chatbot_redirect",
-  "request_similar",
-  "contact_form_submit",
-]);
+// Preserve the existing public POST while new clients use /api/analytics.
+export const POST = ingestAnalytics;
 
-const metadataValue = z.union([
-  z.string().max(500),
-  z.number().finite(),
-  z.boolean(),
-  z.null(),
-]);
+const days = { "7d": 7, "30d": 30, "90d": 90, all: 0 } as const;
+type Range = keyof typeof days;
+type DailyActivity = { date: string; events: number; pageViews: number; sampleViews: number; enquiries: number };
+type PopularItem = { id: string | null; title: string; views: number };
 
-const postSchema = z.object({
-  event: eventSchema,
-  path: z.string().max(500).startsWith("/").optional(),
-  metadata: z.record(z.string().max(100), metadataValue).optional(),
-});
+function popularItems(start: Date, event: "sample_view" | "service_view") {
+  const sample = event === "sample_view";
+  const idKey = sample ? "sampleId" : "serviceId";
+  const titleKey = sample ? "sampleTitle" : "serviceTitle";
+  const unknownTitle = sample ? "Unknown sample" : "Unknown service";
 
-function getStartDate(range: string) {
-  const now = new Date();
-
-  if (range === "7d") {
-    return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  }
-
-  if (range === "30d") {
-    return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  }
-
-  if (range === "90d") {
-    return new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-  }
-
-  return new Date(0);
+  return prisma.$queryRaw<PopularItem[]>`
+    WITH views AS (
+      SELECT "metadata"->>${idKey}::text AS id,
+        COALESCE("metadata"->>'title', "metadata"->>${titleKey}::text, ${unknownTitle}) AS title
+      FROM "AnalyticsEvent"
+      WHERE "createdAt" >= ${start} AND event = ${event}
+    )
+    SELECT min(id) AS id, min(title) AS title, count(*)::int AS views
+    FROM views GROUP BY COALESCE(id, title)
+    ORDER BY views DESC, title ASC LIMIT 10
+  `;
 }
 
-function getDateKey(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-function parseMetadata(metadata: unknown): Record<string, unknown> {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-    return {};
-  }
-
-  return metadata as Record<string, unknown>;
-}
-
-function getString(metadata: Record<string, unknown>, key: string) {
-  const value = metadata[key];
-
-  return typeof value === "string" ? value : null;
-}
-
-/*
- * POST
- *
- * Public analytics event ingestion.
- */
-export async function POST(request: Request) {
-  try {
-    const payload = postSchema.parse(await request.json());
-
-    await prisma.analyticsEvent.create({
-      data: {
-        event: payload.event,
-        path: payload.path,
-        metadata: payload.metadata,
-      },
-    });
-
-    return NextResponse.json({
-      success: true,
-    });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Invalid analytics event.",
-        },
-        { status: 400 }
-      );
-    }
-
-    console.error("Analytics event failed:", error);
-
-    return NextResponse.json(
-      {
-        success: false,
-      },
-      { status: 500 }
-    );
-  }
-}
-
-/*
- * GET
- *
- * Admin analytics dashboard data.
- */
 export async function GET(request: Request) {
   try {
     if (!(await requireOwnerApi())) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
-    const { searchParams } = new URL(request.url);
 
-    const rangeParam = searchParams.get("range") || "30d";
+    const requestedRange = new URL(request.url).searchParams.get("range");
+    const range: Range = requestedRange && Object.hasOwn(days, requestedRange) ? requestedRange as Range : "30d";
+    const start = range === "all" ? new Date(0) : new Date(Date.now() - days[range] * 86400000);
+    const where = { createdAt: { gte: start } };
 
-    const range =
-      rangeParam === "7d" ||
-      rangeParam === "30d" ||
-      rangeParam === "90d" ||
-      rangeParam === "all"
-        ? rangeParam
-        : "30d";
-
-    const startDate = getStartDate(range);
-
-    const events = await prisma.analyticsEvent.findMany({
-      where: {
-        createdAt: {
-          gte: startDate,
-        },
-      },
-      orderBy: {
-        createdAt: "asc",
-      },
-      select: {
-        id: true,
-        event: true,
-        path: true,
-        metadata: true,
-        sessionId: true,
-        createdAt: true,
-      },
-    });
-
-    const totalEvents = events.length;
-
-    const countEvent = (eventName: string) =>
-      events.filter((event) => event.event === eventName).length;
-
-    /*
-     * -----------------------------------------
-     * Daily event trend
-     * -----------------------------------------
-     */
-
-    const dailyMap = new Map<
-      string,
-      {
-        date: string;
-        events: number;
-        pageViews: number;
-        sampleViews: number;
-        enquiries: number;
-      }
-    >();
-
-    for (const event of events) {
-      const date = getDateKey(event.createdAt);
-
-      if (!dailyMap.has(date)) {
-        dailyMap.set(date, {
-          date,
-          events: 0,
-          pageViews: 0,
-          sampleViews: 0,
-          enquiries: 0,
-        });
-      }
-
-      const item = dailyMap.get(date)!;
-
-      item.events += 1;
-
-      if (event.event === "page_view") {
-        item.pageViews += 1;
-      }
-
-      if (event.event === "sample_view") {
-        item.sampleViews += 1;
-      }
-
-      if (event.event === "enquiry_submitted") {
-        item.enquiries += 1;
-      }
-    }
-
-    const daily = Array.from(dailyMap.values());
-
-    /*
-     * -----------------------------------------
-     * Event breakdown
-     * -----------------------------------------
-     */
-
-    const eventMap = new Map<string, number>();
-
-    for (const event of events) {
-      eventMap.set(event.event, (eventMap.get(event.event) || 0) + 1);
-    }
-
-    const eventBreakdown = Array.from(eventMap.entries())
-      .map(([event, count]) => ({
-        event,
-        count,
-      }))
+    const [counts, daily, pages, topSamples, topServices, sessions, recentEvents] = await Promise.all([
+      prisma.analyticsEvent.groupBy({ by: ["event"], where, _count: { _all: true } }),
+      prisma.$queryRaw<DailyActivity[]>`
+        SELECT to_char("createdAt", 'YYYY-MM-DD') AS date,
+          count(*)::int AS events,
+          count(*) FILTER (WHERE event = 'page_view')::int AS "pageViews",
+          count(*) FILTER (WHERE event = 'sample_view')::int AS "sampleViews",
+          count(*) FILTER (WHERE event = 'enquiry_submitted')::int AS enquiries
+        FROM "AnalyticsEvent" WHERE "createdAt" >= ${start}
+        GROUP BY 1 ORDER BY 1
+      `,
+      prisma.analyticsEvent.groupBy({
+        by: ["path"], where: { ...where, event: "page_view", path: { not: null } },
+        _count: { path: true }, orderBy: [{ _count: { path: "desc" } }, { path: "asc" }], take: 10,
+      }),
+      popularItems(start, "sample_view"),
+      popularItems(start, "service_view"),
+      prisma.$queryRaw<{ count: number }[]>`
+        SELECT count(DISTINCT NULLIF("sessionId", ''))::int AS count
+        FROM "AnalyticsEvent" WHERE "createdAt" >= ${start}
+      `,
+      prisma.analyticsEvent.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 }),
+    ]);
+    const eventBreakdown = counts.map(({ event, _count }) => ({ event, count: _count._all }))
       .sort((a, b) => b.count - a.count);
-
-    /*
-     * -----------------------------------------
-     * Top pages
-     * -----------------------------------------
-     */
-
-    const pageMap = new Map<string, number>();
-
-    for (const event of events) {
-      if (event.event !== "page_view" || !event.path) {
-        continue;
-      }
-
-      pageMap.set(event.path, (pageMap.get(event.path) || 0) + 1);
-    }
-
-    const topPages = Array.from(pageMap.entries())
-      .map(([path, views]) => ({
-        path,
-        views,
-      }))
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 10);
-
-    /*
-     * -----------------------------------------
-     * Top samples
-     * -----------------------------------------
-     */
-
-    const sampleMap = new Map<
-      string,
-      {
-        id: string | null;
-        title: string;
-        views: number;
-      }
-    >();
-
-    for (const event of events) {
-      if (event.event !== "sample_view") {
-        continue;
-      }
-
-      const metadata = parseMetadata(event.metadata);
-
-      const id = getString(metadata, "sampleId");
-      const title =
-        getString(metadata, "title") ||
-        getString(metadata, "sampleTitle") ||
-        "Unknown sample";
-
-      const key = id || title;
-
-      if (!sampleMap.has(key)) {
-        sampleMap.set(key, {
-          id,
-          title,
-          views: 0,
-        });
-      }
-
-      sampleMap.get(key)!.views += 1;
-    }
-
-    const topSamples = Array.from(sampleMap.values())
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 10);
-
-    /*
-     * -----------------------------------------
-     * Top services
-     * -----------------------------------------
-     */
-
-    const serviceMap = new Map<
-      string,
-      {
-        id: string | null;
-        title: string;
-        views: number;
-      }
-    >();
-
-    for (const event of events) {
-      if (event.event !== "service_view") {
-        continue;
-      }
-
-      const metadata = parseMetadata(event.metadata);
-
-      const id = getString(metadata, "serviceId");
-
-      const title =
-        getString(metadata, "title") ||
-        getString(metadata, "serviceTitle") ||
-        "Unknown service";
-
-      const key = id || title;
-
-      if (!serviceMap.has(key)) {
-        serviceMap.set(key, {
-          id,
-          title,
-          views: 0,
-        });
-      }
-
-      serviceMap.get(key)!.views += 1;
-    }
-
-    const topServices = Array.from(serviceMap.values())
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 10);
-
-    /*
-     * -----------------------------------------
-     * Unique sessions
-     * -----------------------------------------
-     */
-
-    const sessions = new Set(
-      events.map((event) => event.sessionId).filter(Boolean)
-    );
-
-    /*
-     * -----------------------------------------
-     * Conversion indicators
-     * -----------------------------------------
-     */
-
-    const pageViews = countEvent("page_view");
-    const enquirySubmitted = countEvent("enquiry_submitted");
-
-    const enquiryRate =
-      pageViews > 0
-        ? Number(((enquirySubmitted / pageViews) * 100).toFixed(2))
-        : 0;
+    const totals = new Map(eventBreakdown.map(({ event, count }) => [event, count]));
+    const count = (event: string) => totals.get(event) ?? 0;
+    const pageViews = count("page_view");
+    const enquiries = count("enquiry_submitted");
 
     return NextResponse.json({
-      success: true,
-
-      range,
-
+      success: true, range,
       summary: {
-        totalEvents,
-
-        pageViews,
-
-        sampleViews: countEvent("sample_view"),
-
-        serviceViews: countEvent("service_view"),
-
-        enquiries: enquirySubmitted,
-
-        whatsappClicks: countEvent("whatsapp_click"),
-
-        phoneClicks: countEvent("phone_click"),
-
-        requestSimilar: countEvent("request_similar"),
-
-        enquiryStarted: countEvent("enquiry_started"),
-
-        chatbotOpens: countEvent("chatbot_open"),
-
-        sampleSearches: countEvent("sample_search"),
-
-        contactForms: countEvent("contact_form_submit"),
-
-        uniqueSessions: sessions.size,
-
-        enquiryRate,
+        totalEvents: eventBreakdown.reduce((sum, item) => sum + item.count, 0),
+        pageViews, enquiries,
+        sampleViews: count("sample_view"),
+        serviceViews: count("service_view"),
+        whatsappClicks: count("whatsapp_click"),
+        phoneClicks: count("phone_click"),
+        requestSimilar: count("request_similar"),
+        enquiryStarted: count("enquiry_started"),
+        chatbotOpens: count("chatbot_open"),
+        sampleSearches: count("sample_search"),
+        contactForms: count("contact_form_submit"),
+        uniqueSessions: sessions[0]?.count ?? 0,
+        enquiryRate: pageViews ? Number((100 * enquiries / pageViews).toFixed(2)) : 0,
       },
-
-      daily,
-
-      eventBreakdown,
-
-      topPages,
-
-      topSamples,
-
-      topServices,
-
-      recentEvents: events.slice(-50).reverse(),
+      daily, eventBreakdown, topSamples, topServices, recentEvents,
+      topPages: pages.map(({ path, _count }) => ({ path, views: _count.path })),
     });
-  } catch (error) {
-    console.error("Admin analytics fetch failed:", error);
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Unable to load analytics.",
-      },
-      { status: 500 }
-    );
+  } catch {
+    console.error("Admin analytics query failed");
+    return NextResponse.json({ success: false, error: "Unable to load analytics." }, { status: 500 });
   }
 }

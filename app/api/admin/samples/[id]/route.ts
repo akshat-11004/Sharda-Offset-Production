@@ -1,21 +1,11 @@
+import { readRequestJson } from "@/lib/request-json";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerApi } from "@/lib/auth/require-owner-api";
 
-const sampleSchema = z.object({
-  title: z.string().min(1, "Title is required"),
-  slug: z.string().min(1, "Slug is required"),
-  description: z.string().optional().default(""),
-  categoryId: z.string().min(1, "Category is required"),
-  serviceId: z.string().min(1, "Service is required"),
-  material: z.string().nullable().optional(),
-  size: z.string().nullable().optional(),
-  tags: z.array(z.string()).default([]),
-  featured: z.boolean().default(false),
-  active: z.boolean().default(true),
-  imageUrls: z.array(z.string().trim().min(1)).default([]),
-});
+import { sampleSchema } from "@/lib/sample-input";
 
 export const dynamic = "force-dynamic";
 
@@ -28,16 +18,11 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
     const { id } = await params;
-    const body = sampleSchema.parse(await request.json());
+    const body = sampleSchema.parse(await readRequestJson(request));
 
     const sample = await prisma.$transaction(async (tx) => {
-      // Remove existing sample images.
-      await tx.sampleImage.deleteMany({
-        where: { sampleId: id },
-      });
-
-      // Update the sample using the actual Prisma schema.
-      return tx.sample.update({
+      // Update the sample row first to serialize concurrent replacements of its photographs.
+      const updated = await tx.sample.update({
         where: { id },
         data: {
           title: body.title,
@@ -63,19 +48,25 @@ export async function PATCH(
             },
           },
 
-          images: {
-            create: body.imageUrls.map((url, index) => ({
-              url,
-              sortOrder: index,
-            })),
-          },
         },
         include: {
           category: true,
           service: true,
-          images: true,
+          images: { orderBy: { sortOrder: "asc" } },
         },
       });
+      if (updated.images.length === body.imageUrls.length && updated.images.every((image, index) => image.url === body.imageUrls[index])) {
+        return updated;
+      }
+      const altByUrl = new Map(updated.images.map(({ url, altText }) => [url, altText]));
+      await tx.sampleImage.deleteMany({ where: { sampleId: id } });
+      if (body.imageUrls.length) {
+        await tx.sampleImage.createMany({
+          data: body.imageUrls.map((url, sortOrder) => ({ sampleId: id, url, sortOrder, altText: altByUrl.get(url) })),
+        });
+      }
+      const images = await tx.sampleImage.findMany({ where: { sampleId: id }, orderBy: { sortOrder: "asc" } });
+      return { ...updated, images };
     });
 
     return NextResponse.json({
@@ -83,8 +74,6 @@ export async function PATCH(
       sample,
     });
   } catch (error) {
-    console.error("UPDATE SAMPLE ERROR:", error);
-
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         {
@@ -94,11 +83,15 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") return NextResponse.json({ error: "This sample slug already exists." }, { status: 409 });
+      if (error.code === "P2025" || error.code === "P2018") return NextResponse.json({ error: "Sample, category or service not found." }, { status: 404 });
+    }
 
+    console.error("Update sample failed");
     return NextResponse.json(
       {
         error: "Failed to update sample",
-        details: error instanceof Error ? error.message : String(error),
       },
       { status: 500 }
     );
@@ -123,12 +116,14 @@ export async function DELETE(
       success: true,
     });
   } catch (error) {
-    console.error("DELETE SAMPLE ERROR:", error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "Sample not found." }, { status: 404 });
+    }
+    console.error("Delete sample failed");
 
     return NextResponse.json(
       {
         error: "Failed to delete sample",
-        details: error instanceof Error ? error.message : String(error),
       },
       { status: 500 }
     );

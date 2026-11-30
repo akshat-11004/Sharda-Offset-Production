@@ -1,41 +1,18 @@
+import { readRequestJson } from "@/lib/request-json";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireOwner } from "@/lib/auth/require-owner";
+import { requireOwnerApi } from "@/lib/auth/require-owner-api";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 
-const schema = z.object({
-  title: z.string().trim().min(2).max(160),
-
-  slug: z
-    .string()
-    .trim()
-    .min(2)
-    .max(180)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-
-  description: z.string().trim().max(5000).default(""),
-
-  categoryId: z.string().min(1),
-
-  serviceId: z.string().min(1),
-
-  material: z.string().trim().max(200).optional().nullable(),
-
-  size: z.string().trim().max(200).optional().nullable(),
-
-  tags: z.array(z.string().trim().min(1).max(50)).max(30).default([]),
-
-  featured: z.boolean().default(false),
-
-  active: z.boolean().default(true),
-
-  imageUrls: z.array(z.string().trim().min(1)).max(20).default([]),
-});
+import { sampleSchema } from "@/lib/sample-input";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  await requireOwner();
+  if (!(await requireOwnerApi())) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
   const samples = await prisma.sample.findMany({
     orderBy: { createdAt: "desc" },
@@ -60,9 +37,11 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    await requireOwner();
+    if (!(await requireOwnerApi())) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
-    const body = schema.parse(await request.json());
+    const body = sampleSchema.parse(await readRequestJson(request));
 
     const sample = await prisma.sample.create({
       data: {
@@ -113,8 +92,6 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("CREATE SAMPLE ERROR:", error);
-
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         {
@@ -124,12 +101,16 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") return NextResponse.json({ ok: false, error: "This sample slug already exists." }, { status: 409 });
+      if (error.code === "P2025" || error.code === "P2018") return NextResponse.json({ ok: false, error: "Category or service not found." }, { status: 400 });
+    }
 
+    console.error("Create sample failed");
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error ? error.message : "Unable to create sample.",
+        error: "Unable to create sample.",
       },
       { status: 500 }
     );

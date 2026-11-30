@@ -65,8 +65,8 @@ export async function POST(
         throw error;
       }
     }
-  } catch (error) {
-    console.error("DUPLICATE SAMPLE ERROR:", error);
+  } catch {
+    console.error("Duplicate sample failed");
     return NextResponse.json(
       { ok: false, error: "Could not duplicate the sample. Please try again." },
       { status: 500 }

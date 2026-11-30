@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { services as fallbackServices } from "@/lib-data";
 import { GlowingEffect } from "./interactions/GlowingEffect";
 import { MagneticButton } from "./interactions/MagneticButton";
+import { ResponsiveImage } from "@/components/ResponsiveImage";
 
 export type ProductCategory = { name: string; slug: string; image?: { url: string; altText?: string | null } | null };
 
@@ -26,20 +27,21 @@ export function ServiceGrid({ categories = [] }: { categories?: ProductCategory[
           {items.slice(0, 8).map((item, index) => (
             <Link
               href={`/services/${item.slug}`}
+              prefetch={false}
               key={item.slug}
               data-cursor="category"
               data-reveal
               style={{ "--reveal-delay": `${(index % 3) * 55}ms` } as CSSProperties}
               className={`product-card product-card-${(index % 5) + 1} focus-ring`}
             >
-              {item.image ? (
-                <img src={item.image.url} alt={item.image.altText || item.name} className="card-image" loading="lazy" decoding="async" />
-              ) : (
+              <ResponsiveImage src={item.image?.url} alt={item.image?.altText || item.name}
+                sizes={index === 0 || index === 2 ? "(max-width: 639px) 48vw, (max-width: 1279px) 48vw, 590px" : "(max-width: 639px) 48vw, (max-width: 1279px) 24vw, 295px"}
+                className="card-image" fallback={
                 <>
-                  <img src="/images/product-placeholder.png" alt="Illustrative blank printed stationery mockup" className="card-image product-placeholder" loading="lazy" decoding="async" />
+                  <ResponsiveImage src="/images/product-placeholder.webp" alt="" sizes="(max-width: 639px) 48vw, 590px" className="card-image product-placeholder" fallback={null} />
                   <span className="product-placeholder-label">Illustrative mockup</span>
                 </>
-              )}
+              } />
               <div className="product-card-caption">
                 <h3>{item.name}</h3>
                 <span className="card-arrow" aria-hidden="true"><ArrowUpRight size={17} /></span>

@@ -1,3 +1,4 @@
+import { readRequestJson } from "@/lib/request-json";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
@@ -13,7 +14,7 @@ const schema = z.object({
     .string()
     .trim()
     .email("Invalid email address.")
-    .max(150)
+    .max(254)
     .nullable()
     .optional(),
 
@@ -24,9 +25,9 @@ const schema = z.object({
     .nullable()
     .optional(),
 
-  serviceId: z.string().trim().nullable().optional(),
+  serviceId: z.string().trim().max(100).nullable().optional(),
 
-  sampleId: z.string().trim().nullable().optional(),
+  sampleId: z.string().trim().max(100).nullable().optional(),
 
   status: z.enum([
     "NEW",
@@ -59,8 +60,7 @@ export async function PATCH(request: Request, { params }: Params) {
     }
 
     const { id } = await params;
-    const payload: unknown = await request.json();
-    const statusOnly = statusOnlySchema.safeParse(payload);
+    const body = z.union([statusOnlySchema, schema]).parse(await readRequestJson(request));
 
     const existing = await prisma.enquiry.findUnique({
       where: { id },
@@ -76,18 +76,16 @@ export async function PATCH(request: Request, { params }: Params) {
       );
     }
 
-    if (statusOnly.success) {
+    if (!("name" in body)) {
       const enquiry = await prisma.enquiry.update({
         where: { id },
-        data: statusOnly.data,
+        data: body,
         include: { service: true, sample: true },
       });
       revalidatePath("/admin");
       revalidatePath("/admin/enquiries");
       return NextResponse.json({ ok: true, enquiry });
     }
-
-    const body = schema.parse(payload);
 
     if (body.serviceId) {
       const service = await prisma.service.findUnique({
@@ -170,7 +168,7 @@ export async function PATCH(request: Request, { params }: Params) {
       );
     }
 
-    console.error("Update enquiry failed:", error);
+    console.error("Update enquiry failed");
 
     return NextResponse.json(
       {
@@ -219,8 +217,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     return NextResponse.json({
       ok: true,
     });
-  } catch (error) {
-    console.error("Delete enquiry failed:", error);
+  } catch {
+    console.error("Delete enquiry failed");
 
     return NextResponse.json(
       {

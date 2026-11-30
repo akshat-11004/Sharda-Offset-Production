@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowDown, ArrowRight, Phone } from "lucide-react";
 import { MagneticButton } from "./interactions/MagneticButton";
+import { ResponsiveImage } from "@/components/ResponsiveImage";
+import { TrackedAnchor } from "./TrackedAnchor";
 
 type HeroSample = {
   slug: string;
@@ -48,12 +50,12 @@ export function Hero({
             >
               <MagneticButton>Explore Products <ArrowRight size={17} /></MagneticButton>
             </a>
-            <a
-              href={`tel:${phone.replace(/\s/g, "")}`}
+            <TrackedAnchor event="phone_click" metadata={{ location: "hero" }}
+              href={`tel:${phone.replace(/[^+\d]/g, "")}`}
               className="focus-ring inline-flex min-h-12 items-center gap-2 rounded-full border border-[var(--border)] bg-white/75 px-5 text-sm font-semibold backdrop-blur-sm"
             >
               <Phone size={17} /> Call us
-            </a>
+            </TrackedAnchor>
           </div>
         </div>
         <div className="hero-sample-row" aria-label="Featured printing samples">
@@ -63,19 +65,20 @@ export function Hero({
               return (
                 <Link
                   href={`/samples/${sample.slug}`}
+                  prefetch={false}
                   key={sample.slug}
                   data-cursor="sample"
                   className={`hero-sample hero-sample-${index + 1} focus-ring`}
                 >
-                  {image ? (
-                    <img src={image.url} alt={image.altText || sample.title} />
-                  ) : (
+                  <ResponsiveImage src={image?.url} alt={image?.altText || sample.title}
+                    sizes="(max-width: 639px) 33vw, 250px" eager highPriority={index === 1} fallback={
                     <div className="hero-sample-fallback">
                       <small>{sample.category.name}</small>
                       <strong>{sample.title}</strong>
                     </div>
-                  )}
-                  <span>{sample.category.name}</span>
+                  } />
+                  <span className="hero-sample-category">{sample.category.name}</span>
+                  <span className="sr-only">{sample.title}</span>
                 </Link>
               );
             })
@@ -89,7 +92,6 @@ export function Hero({
         <a
           href="#products"
           className="hero-scroll focus-ring"
-          aria-label="Scroll to products"
         >
           <span>Scroll to explore</span>
           <ArrowDown size={16} />

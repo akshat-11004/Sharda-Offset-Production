@@ -1,11 +1,11 @@
-import { Check, Sparkles } from "lucide-react";
-// import { Navbar } from "@/components/customer/Navbar";
+import { Check } from "lucide-react";
 import { EnquiryCta } from "@/components/customer/EnquiryCta";
-// import { WhatsAppFab } from "@/components/customer/WhatsAppFab";
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata = pageMetadata("/about", "About Our Nadiad Printing Studio", "Meet Sharda Offset, a local printing and graphic design studio in Nadiad, Gujarat, helping customers plan invitations, stationery and custom print work.");
 export default function About() {
   return (
     <>
-      {/* <Navbar /> */}
       <main>
         <section className="py-20 md:py-28">
           <div data-reveal className="container-shell max-w-5xl">

@@ -1,79 +1,52 @@
-# Sharda Offset Platform
+# Sharda Offset
 
-Phase 2 customer website for a premium local printing-business platform.
+Printing portfolio and enquiry site for Sharda Offset in Nadiad, Gujarat. The customer site runs on Next.js App Router, React 19 and Tailwind CSS. Prisma and PostgreSQL store the catalogue, settings, enquiries, owner account and analytics.
 
-## Stack
-- Next.js 15 + React 19 + TypeScript
-- Tailwind CSS v4
-- Prisma + PostgreSQL foundation
-- Lucide icons
+## Local development
 
-## Run locally
+Use Node.js 22 and a dedicated local PostgreSQL database. Create an untracked `.env` file with the following variables.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string. Use a dedicated development or test database locally. |
+| `AUTH_SECRET` | Random server-only secret of at least 32 characters used to sign owner sessions. |
+| `SITE_URL` | Optional canonical HTTPS production origin. Defaults to the existing Sharda Offset Vercel URL. |
+| `VERCEL_ENV` | Supplied by Vercel. Preview and development deployments receive noindex directives. |
+
 ```bash
-npm install
+npm ci
+npm run db:push
+npm run db:seed
+node scripts/create-owner.mjs
 npm run dev
 ```
-Open http://localhost:3000.
 
-Phase 2 does not require PostgreSQL or API credentials to preview the customer-facing design because sample/service content is currently development data.
+`npm ci` generates Prisma Client through `postinstall`. Run `npm run db:generate` after schema changes. The push, seed and owner commands write to the configured database. Use a dedicated local database for the walkthrough. Open `http://localhost:3000` for the customer site and `/admin/login` for the owner workspace.
 
-## Contact details configured
-- Address: 5, Priti Complex, Santram Road, Opp. Riddhi Laboratory, Nadiad, Gujarat
-- Phone: +91 9825405898 / +91 8866600582
-- Email: shardaoffset@gmail.com
-- Hours: 9:00 AM – 7:30 PM
-- WhatsApp: +91 9825405898
+## Owner workflow
 
-## Routes
-- `/` homepage
-- `/services/[slug]` service pages
-- `/samples` searchable/filterable portfolio
-- `/samples/[slug]` sample detail pages
-- `/about` about page
-- `/contact` enquiry/contact UI
+Sign in with the owner account. Create categories and services before adding samples. On each sample, add the image URLs in display order and use the active and featured controls to set visibility. Review incoming requests in **Enquiries** and update their status after follow-up. **Website settings** controls public contact details and the logo. **Website activity** on the dashboard uses first-party events.
 
-## Phase 2 scope
-- Responsive customer website
-- Services discovery
-- Portfolio/sample discovery
-- Search and category filtering
-- Sample detail/request-similar flow
-- WhatsApp and phone CTAs
-- Contact information and enquiry UI
-- FAQ
-- Responsive mobile navigation
-- PostgreSQL/Prisma domain foundation
+Public settings, and the detail queries used by both page metadata and rendering, are deduplicated within each server render. New requests read current catalogue and settings data. Owner data uses authenticated reads and private, no-store responses.
 
-The contact form is intentionally presentation-only until the enquiry-system phase, so it does not pretend to persist data yet.
+## Images and motion
 
-## Phase 3 — PostgreSQL + Prisma
+Keep the existing image store. Use direct, publicly accessible image URLs. Next.js optimizes local `/images/` assets and standard Cloudinary image-upload URLs. Other existing HTTP(S) image sources load directly in the browser and may transfer the full original. Sample details preserve aspect ratio and link to the original image. Broken sources show a visible fallback.
 
-Phase 3 adds the persistent data layer without implementing the admin/auth system yet.
+The homepage uses CSS paper layers, the three-card product hero and CSS scroll effects. One customer-layout controller handles entrance animations and page transitions. Fine-pointer desktop devices load the shared cursor effects and Lenis on demand. Touch devices use native scrolling. Reduced-motion preferences and document visibility are respected.
 
-### Requirements
-- Node.js 20+
-- PostgreSQL 14+
+## Verify and build
 
-### Setup
-1. Copy `.env.example` to `.env`.
-2. Set `DATABASE_URL` to your PostgreSQL database.
-3. Install dependencies: `npm install`
-4. Generate Prisma Client: `npm run db:generate`
-5. Create/update the database schema: `npm run db:push`
-6. Seed development data: `npm run db:seed`
-7. Start the website: `npm run dev`
+```bash
+npx next typegen
+npx tsc --noEmit
+npm run lint
+npm run build
+npm audit
+```
 
-### Database commands
-- `npm run db:generate` — generate Prisma Client
-- `npm run db:push` — sync schema to a development database
-- `npm run db:migrate` — create a tracked Prisma migration
-- `npm run db:seed` — seed services, categories, samples and FAQs
+Use `npm start` with your test database to verify a production build. The HTTP smoke suite needs a separate local database, an owner account, and a website settings address containing `Local QA fixture`. It creates sample, category, service and enquiry records and temporarily updates the fixture business hours. Set `SMOKE_ISOLATED=1`, `SMOKE_OWNER_EMAIL`, `SMOKE_OWNER_PASSWORD` and optionally `SMOKE_BASE_URL` (default `http://127.0.0.1:3406`), then run `npm run test:smoke`.
 
-### Phase 3 API endpoints
-- `GET /api/services`
-- `GET /api/services/:slug`
-- `GET /api/samples`
-- `GET /api/samples/:slug`
-- `POST /api/enquiries`
+## Deployment
 
-The customer UI remains intentionally conservative until the database is configured. Admin authentication, sample CRUD, analytics dashboards and the AI chatbot are subsequent phases.
+Use the existing Node.js Vercel deployment and PostgreSQL connection. Verify the production settings, canonical URL, preview noindex behavior, hosting plan eligibility, and image transformation usage with the account owner. Runtime database access is required for dynamic public pages, enquiries and the owner workspace. The build generates Prisma Client without querying the database during route collection. See the release checks and remaining items in [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).

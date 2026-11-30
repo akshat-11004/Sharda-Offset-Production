@@ -2,14 +2,15 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { ViewTransition } from "react";
 import { GlowingEffect } from "./interactions/GlowingEffect";
+import { ResponsiveImage } from "@/components/ResponsiveImage";
 
 export type PublicSample = {
   id: string;
   slug: string;
   title: string;
   description: string;
-  category: { name: string; slug: string };
-  service?: { name: string; slug: string } | null;
+  category: { name: string };
+  service?: { name: string } | null;
   tags: string[];
   images: { url: string; altText?: string | null }[];
 };
@@ -19,11 +20,13 @@ export function SampleCard({ sample, compact = false, reveal = true }: { sample:
 
   return (
     <article data-reveal={reveal ? "" : undefined} className="sample-interactive overflow-hidden rounded-[1.5rem] border border-[var(--border)] bg-[var(--surface)] shadow-[0_10px_40px_rgba(33,30,27,.04)]">
-      <Link href={`/samples/${sample.slug}`} className="sample-link focus-ring block" aria-label={`View ${sample.title}`}>
+      <Link href={`/samples/${sample.slug}`} prefetch={false} className="sample-link focus-ring block">
         {primaryImage ? (
           <ViewTransition name={`print-sample-${sample.id}`} share="sample-morph" default="none">
-            <div data-cursor="sample" className={`overflow-hidden bg-[#eee7df] ${compact ? "h-48" : "h-64 sm:h-72"}`}>
-              <img src={primaryImage.url} alt={primaryImage.altText || sample.title} className="card-image h-full w-full object-cover" loading="lazy" decoding="async" />
+            <div data-cursor="sample" className={`relative overflow-hidden bg-[#eee7df] ${compact ? "h-48" : "h-64 sm:h-72"}`}>
+              <ResponsiveImage src={primaryImage.url} alt={primaryImage.altText || sample.title}
+                sizes="(max-width: 639px) 92vw, (max-width: 1023px) 46vw, 390px"
+                className="card-image object-cover" fallback={<p className="grid h-full place-items-center p-4 text-center text-sm text-[var(--muted)]">Image unavailable</p>} />
             </div>
           </ViewTransition>
         ) : (

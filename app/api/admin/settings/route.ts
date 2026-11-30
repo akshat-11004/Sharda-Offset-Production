@@ -1,104 +1,54 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireOwnerApi } from "@/lib/auth/require-owner-api";
-import { z } from "zod";
+import { normalizeImageSource } from "@/lib/image-source";
+import { readRequestJson } from "@/lib/request-json";
+import { defaultSiteSettings } from "@/lib/site-settings";
 
+const optionalPhone = z.string().trim().max(30).regex(/^(?:\+?[0-9 ().-]+)?$/);
+const phone = optionalPhone.refine((value) => /^\d{9,15}$/.test(value.replace(/\D/g, "")), "Enter a valid phone number.");
 const schema = z.object({
   businessName: z.string().trim().min(2).max(150),
-  logoUrl: z.string().trim().max(500).optional(),
+  logoUrl: z.string().trim().max(2048).refine((value) => !value || Boolean(normalizeImageSource(value))).nullish(),
   address: z.string().trim().min(5).max(500),
-  phonePrimary: z.string().trim().min(5).max(30),
-  phoneSecondary: z.string().trim().max(30).optional(),
-  whatsapp: z.string().trim().min(5).max(30),
-  email: z.string().trim().email(),
+  phonePrimary: phone,
+  phoneSecondary: z.union([phone, z.literal("")]).nullish(),
+  whatsapp: phone,
+  email: z.string().trim().max(254).email(),
   hours: z.string().trim().min(2).max(100),
-  whatsappMessage: z.string().trim().max(500).optional(),
+  whatsappMessage: z.string().trim().max(500).nullish(),
 });
 
 export async function GET() {
-  const owner = await requireOwnerApi();
-
-  if (!owner) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized" },
-      { status: 401 }
-    );
+  if (!(await requireOwnerApi())) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
-
-  let settings = await prisma.siteSetting.findFirst();
-
-  if (!settings) {
-    settings = await prisma.siteSetting.create({
-      data: {
-        businessName: "Sharda Offset",
-        logoUrl: "",
-        address:
-          "5, Priti Complex, Santram Road, Opp. Riddhi Laboratory, Nadiad, Gujarat",
-        phonePrimary: "+91 9825405898",
-        phoneSecondary: "+91 8866600582",
-        whatsapp: "+919825405898",
-        email: "shardaoffset@gmail.com",
-        hours: "9:00 AM - 7:00 PM",
-        whatsappMessage:
-          "Hello Sharda Offset, I would like to know more about your printing services.",
-      },
-    });
-  }
-
-  return NextResponse.json({
-    ok: true,
-    settings,
-  });
+  const settings = await prisma.siteSetting.findFirst({ orderBy: { createdAt: "asc" } });
+  return NextResponse.json({ ok: true, settings: settings ?? defaultSiteSettings });
 }
 
 export async function PUT(request: Request) {
   try {
-    const owner = await requireOwnerApi();
-
-    if (!owner) {
-      return NextResponse.json(
-        { ok: false, error: "Unauthorized" },
-        { status: 401 }
-      );
+    if (!(await requireOwnerApi())) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
+    const parsed = schema.safeParse(await readRequestJson(request));
+    if (!parsed.success) {
+      return NextResponse.json({
+        ok: false, error: "Please check the entered values.", details: z.flattenError(parsed.error),
+      }, { status: 400 });
     }
 
-    const body = schema.parse(await request.json());
-
-    const existing = await prisma.siteSetting.findFirst();
-
-    const settings = existing
-      ? await prisma.siteSetting.update({
-          where: { id: existing.id },
-          data: body,
-        })
-      : await prisma.siteSetting.create({
-          data: body,
-        });
-
-    return NextResponse.json({
-      ok: true,
-      settings,
+    const existing = await prisma.siteSetting.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
+    const settings = await prisma.siteSetting.upsert({
+      where: { id: existing?.id ?? "site-settings" },
+      update: parsed.data,
+      create: { ...parsed.data, id: "site-settings" },
     });
-  } catch (error) {
-    console.error("Settings update failed:", error);
-
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Please check the entered values.",
-          details: error.flatten(),
-        },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "Failed to update settings.",
-      },
-      { status: 500 }
-    );
+    return NextResponse.json({ ok: true, settings });
+  } catch {
+    console.error("Settings update failed");
+    return NextResponse.json({ ok: false, error: "Failed to update settings." }, { status: 500 });
   }
 }

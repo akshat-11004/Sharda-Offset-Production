@@ -5,47 +5,47 @@ import { SampleCard } from "@/components/customer/SampleCard";
 import { EnquiryCta } from "@/components/customer/EnquiryCta";
 import { GlowingEffect } from "@/components/customer/interactions/GlowingEffect";
 import { MagneticButton } from "@/components/customer/interactions/MagneticButton";
-import { services } from "@/lib-data";
 import { prisma } from "@/lib/prisma";
 import { ServiceViewTracker } from "@/components/customer/ServiceViewTracker";
 import { TrackedAnchor } from "@/components/customer/TrackedAnchor";
 import { getSiteSettings } from "@/lib/site-settings";
+import { getPublicService, sampleCardSelection } from "@/lib/catalogue";
+import { breadcrumbs, pageMetadata, publicImageUrl, siteOrigin } from "@/lib/seo";
+import { JsonLd } from "@/components/customer/JsonLd";
 
 export const dynamic = "force-dynamic";
+type Props = { params: Promise<{ slug: string }> };
 
-export default async function ServicePage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
-  const canonicalService = services.find((item) => item.slug === slug);
-  const legacyService = canonicalService ?? services.find((item) => item.slug === `${slug}s`);
-  const records = await prisma.service.findMany({
-    where: { slug: { in: legacyService ? [slug, legacyService.slug] : [slug] } },
-    select: { id: true, slug: true, name: true, description: true, isActive: true },
-  });
-  const exactService = records.find((item) => item.slug === slug);
-  const databaseService = exactService ?? records.find((item) => item.slug === legacyService?.slug);
-  const fallback = exactService ? canonicalService : legacyService;
-  const name = databaseService?.name ?? fallback?.name;
-  if (!name || databaseService?.isActive === false) notFound();
+  const service = await getPublicService(slug);
+  if (!service) notFound();
+  return pageMetadata(service.path, `${service.name} in Nadiad`,
+    service.databaseService?.shortText || service.description, service.databaseService?.image, service.name);
+}
 
+export default async function ServicePage({ params }: Props) {
+  const { slug } = await params;
+  const service = await getPublicService(slug);
+  if (!service) notFound();
+  const { databaseService, fallback, name, description, path } = service;
   const [settings, matches] = await Promise.all([
     getSiteSettings(),
     databaseService ? prisma.sample.findMany({
       where: { isActive: true, serviceId: databaseService.id },
-      include: {
-        category: true,
-        service: true,
-        images: { orderBy: { sortOrder: "asc" } },
-      },
+      select: sampleCardSelection,
       orderBy: { createdAt: "desc" },
     }) : [],
   ]);
   const msg = `Hello, I am interested in ${name}. Please share details and pricing.`;
   return (
     <>
+      <JsonLd data={breadcrumbs(name, path)} />
+      <JsonLd data={{
+        "@context": "https://schema.org", "@type": "Service", name, description,
+        url: new URL(path, siteOrigin).href, image: publicImageUrl(databaseService?.image),
+        provider: { "@id": `${siteOrigin}/#business` },
+      }} />
       {databaseService && (
         <ServiceViewTracker
           serviceId={databaseService.id}
@@ -62,7 +62,7 @@ export default async function ServicePage({
                 {name}
               </h1>
               <p className="mt-5 max-w-2xl whitespace-pre-line text-lg leading-8 text-[var(--muted)]">
-                {databaseService?.description || fallback?.blurb}
+                {description}
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <TrackedAnchor
@@ -71,13 +71,13 @@ export default async function ServicePage({
                     location: "service_detail",
                     serviceId: databaseService?.id || null,
                   }}
-                  href={`https://wa.me/${settings.whatsapp}?text=${encodeURIComponent(msg)}`}
+                  href={`https://wa.me/${settings.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(msg)}`}
                   className="focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--maroon)] px-5 py-3 font-semibold text-white"
                 >
                   <MagneticButton><MessageCircle size={17} /> Enquire on WhatsApp</MagneticButton>
                 </TrackedAnchor>
                 <Link
-                  href="/contact"
+                  href={databaseService ? `/contact?service=${encodeURIComponent(databaseService.id)}` : "/contact"}
                   className="focus-ring inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-5 py-3 font-semibold"
                 >
                   <MagneticButton>Send enquiry <ArrowRight size={16} /></MagneticButton>
